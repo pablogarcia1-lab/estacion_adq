@@ -17,6 +17,10 @@
 #include "pwm.h"
 #include "pwm_meas.h"
 #include "servo.h"
+#include "i2c.h"
+#include "i2c_bus.h"
+#include "pcf8574.h"
+#include "led_seq.h"
 
 #include <cctype>
 #include <cstdlib>
@@ -53,38 +57,40 @@ bool parseU32(const char *s, uint32_t &out)
 }
 
 // Porcentaje con hasta un decimal ("50", "12.5") -> por mil (500, 125)
-bool parsePercent(const char *s, uint16_t &permille)
+enum class Parse : uint8_t { Ok, Value, Range };
+
+Parse parsePercent(const char *s, uint16_t &permille)
 {
     uint32_t ent = 0;
     uint32_t dec = 0;
     const char *p = s;
     if (!std::isdigit(static_cast<unsigned char>(*p))) {
-        return false;
+        return Parse::Value;
     }
     while (std::isdigit(static_cast<unsigned char>(*p))) {
         ent = ent * 10U + static_cast<uint32_t>(*p - '0');
-        if (ent > 100U) {
-            return false;
+        if (ent > 1000U) {
+            return Parse::Range;
         }
         ++p;
     }
     if (*p == '.') {
         ++p;
         if (!std::isdigit(static_cast<unsigned char>(*p))) {
-            return false;
+            return Parse::Value;
         }
         dec = static_cast<uint32_t>(*p - '0');
         ++p;
     }
     if (*p != '\0') {
-        return false;
+        return Parse::Value;
     }
     const uint32_t v = ent * 10U + dec;
     if (v > 1000U) {
-        return false;
+        return Parse::Range;
     }
     permille = static_cast<uint16_t>(v);
-    return true;
+    return Parse::Ok;
 }
 
 /* ---------- PING / VER ---------- */
@@ -98,7 +104,7 @@ void cmdPing(int argc, char **)
 void cmdVer(int argc, char **)
 {
     if (argc != 1) { usb.write("ERR ARGS\n"); return; }
-    usb.write("OK ESTACION_ADQ 0.2\n");
+    usb.write("OK ESTACION_ADQ 0.3\n");
 }
 
 /* ---------- OUT ----------
@@ -191,7 +197,9 @@ void cmdPwm(int argc, char **argv)
             }
             hasFreq = true;
         } else if (eq(argv[i], "DUTY") && !hasDuty) {
-            if (!parsePercent(argv[i + 1], duty)) { usb.write("ERR RANGE\n"); return; }
+            const Parse pr = parsePercent(argv[i + 1], duty);
+            if (pr == Parse::Value) { usb.write("ERR VALUE\n"); return; }
+            if (pr == Parse::Range) { usb.write("ERR RANGE\n"); return; }
             hasDuty = true;
         } else {
             usb.write("ERR ARGS\n");
@@ -225,12 +233,121 @@ void cmdServo(int argc, char **argv)
     usb.printf("OK SERVO %lu\n", static_cast<unsigned long>(deg));
 }
 
+/* ---------- I2C ----------
+ * I2C SCAN [1|2]  -> OK 0x20 0x21 ...   o   OK NONE
+ *   bus 1 = I2C1 (PCF8574, por defecto), bus 2 = I2C2 (OLED)
+ */
+void cmdI2c(int argc, char **argv)
+{
+    if (argc < 2 || argc > 3 || !eq(argv[1], "SCAN")) { usb.write("ERR ARGS\n"); return; }
+    uint32_t bus = 1;
+    if (argc == 3 && !parseU32(argv[2], bus)) { usb.write("ERR VALUE\n"); return; }
+    I2C_HandleTypeDef *h = (bus == 1U) ? &hi2c1 : (bus == 2U) ? &hi2c2 : nullptr;
+    if (h == nullptr) { usb.write("ERR CHANNEL\n"); return; }
+
+    uint8_t found[16];
+    const uint8_t n = i2c_scan(h, found, sizeof(found));
+    if (n == 0U) {
+        usb.write("OK NONE\n");
+        return;
+    }
+    char resp[3 + 16 * 5 + 2] = "OK";
+    size_t len = 2;
+    for (uint8_t i = 0; i < n && i < sizeof(found); ++i) {
+        static const char hex[] = "0123456789ABCDEF";
+        resp[len++] = ' ';
+        resp[len++] = '0';
+        resp[len++] = 'x';
+        resp[len++] = hex[found[i] >> 4];
+        resp[len++] = hex[found[i] & 0x0F];
+    }
+    resp[len++] = '\n';
+    resp[len] = '\0';
+    usb.write(resp);
+}
+
+/* ---------- PCF ----------
+ * PCF WR <dir> <byte>  -> OK <dir> <byte escrito>
+ * PCF RD <dir>         -> OK <dir> <byte leído>
+ *   dir: 0x20..0x27 (PCF8574) o 0x38..0x3F (PCF8574A). Valores en decimal o 0x..
+ */
+void cmdPcf(int argc, char **argv)
+{
+    if (argc < 3) { usb.write("ERR ARGS\n"); return; }
+    uint32_t addr;
+    if (!parseU32(argv[2], addr)) { usb.write("ERR VALUE\n"); return; }
+    if (!Pcf8574::validAddress(addr)) { usb.write("ERR RANGE\n"); return; }
+
+    // Los dos expansores conocidos guardan su estado; cualquier otra dirección
+    // válida se atiende con un objeto temporal.
+    Pcf8574 tmp(&hi2c1, static_cast<uint8_t>(addr));
+    Pcf8574 *pcf = (addr == pcfLeds.address()) ? &pcfLeds
+                 : (addr == pcfKeys.address()) ? &pcfKeys : &tmp;
+
+    if (eq(argv[1], "WR") && argc == 4) {
+        uint32_t v;
+        if (!parseU32(argv[3], v)) { usb.write("ERR VALUE\n"); return; }
+        if (v > 0xFFU)             { usb.write("ERR RANGE\n"); return; }
+        if (pcf == &pcfLeds) {
+            ledSeq.pause();        // la escritura manual tiene prioridad sobre la secuencia
+        }
+        const I2cResult r = pcf->write(static_cast<uint8_t>(v));
+        if (r != I2cResult::Ok) { usb.printf("ERR %s\n", i2c_result_text(r)); return; }
+        usb.printf("OK 0x%02lX 0x%02lX\n", static_cast<unsigned long>(addr), static_cast<unsigned long>(v));
+        return;
+    }
+    if (eq(argv[1], "RD") && argc == 3) {
+        uint8_t v;
+        const I2cResult r = pcf->read(v);
+        if (r != I2cResult::Ok) { usb.printf("ERR %s\n", i2c_result_text(r)); return; }
+        usb.printf("OK 0x%02lX 0x%02X\n", static_cast<unsigned long>(addr), v);
+        return;
+    }
+    usb.write("ERR ARGS\n");
+}
+
+/* ---------- SEQ (ampliación: secuencias de LEDs en el PCF 0x20) ----------
+ * SEQ <1..7> [periodo_ms 50..2000]  -> OK SEQ <n> <ms>
+ * SEQ STOP                          -> OK SEQ STOP
+ * SEQ GET                           -> OK SEQ <n> <ms> RUN|STOP
+ */
+void cmdSeq(int argc, char **argv)
+{
+    if (argc == 2 && eq(argv[1], "STOP")) {
+        ledSeq.stop();
+        usb.write("OK SEQ STOP\n");
+        return;
+    }
+    if (argc == 2 && eq(argv[1], "GET")) {
+        usb.printf("OK SEQ %u %lu %s\n", ledSeq.sequence(),
+                   static_cast<unsigned long>(ledSeq.period()), ledSeq.isRunning() ? "RUN" : "STOP");
+        return;
+    }
+    if (argc != 2 && argc != 3) { usb.write("ERR ARGS\n"); return; }
+
+    uint32_t n;
+    uint32_t ms = ledSeq.period();
+    if (!parseU32(argv[1], n)) { usb.write("ERR VALUE\n"); return; }
+    if (argc == 3 && !parseU32(argv[2], ms)) { usb.write("ERR VALUE\n"); return; }
+    if (n < 1U || n > LedSequencer::NUM_SEQ ||
+        ms < LedSequencer::PERIOD_MIN || ms > LedSequencer::PERIOD_MAX) {
+        usb.write("ERR RANGE\n");
+        return;
+    }
+    const I2cResult r = ledSeq.start(static_cast<uint8_t>(n), ms);
+    if (r != I2cResult::Ok) { usb.printf("ERR %s\n", i2c_result_text(r)); return; }
+    usb.printf("OK SEQ %lu %lu\n", static_cast<unsigned long>(n), static_cast<unsigned long>(ms));
+}
+
 const Command table[] = {
     {"PING",  cmdPing},
     {"VER",   cmdVer},
     {"OUT",   cmdOut},
     {"PWM",   cmdPwm},
     {"SERVO", cmdServo},
+    {"I2C",   cmdI2c},
+    {"PCF",   cmdPcf},
+    {"SEQ",   cmdSeq},
 };
 
 /*

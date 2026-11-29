@@ -3,9 +3,9 @@
  * Medición de frecuencia y ciclo de trabajo con TIM1 en modo PWM Input (PA8).
  *
  * Con PSC = 95 el contador avanza 1 µs por cuenta.
- *  - Flanco de subida: CCR1 guarda el contador (= período en µs) y el modo
+ *  - Flanco de subida: CCR1 guarda el contador (= período en µs - 1) y el modo
  *    esclavo Reset lo pone en 0.
- *  - Flanco de bajada: CCR2 guarda el contador (= tiempo en alto en µs).
+ *  - Flanco de bajada: CCR2 guarda el contador (= tiempo en alto en µs - 1).
  *  - Si el contador llega a 65 535 sin flancos (65,5 ms) no hay señal: la
  *    salida está fija en 0 % o 100 %, o la frecuencia es menor que ~16 Hz.
  *

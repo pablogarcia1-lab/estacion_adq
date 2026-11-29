@@ -10,6 +10,9 @@
 #include "pwm.h"
 #include "pwm_meas.h"
 #include "servo.h"
+#include "pcf8574.h"
+#include "led_seq.h"
+#include "buttons.h"
 
 void app_init(void)
 {
@@ -22,6 +25,9 @@ void app_init(void)
     pwm2.begin(50, 75);        // 50 Hz; el servo fija enseguida el pulso de 1,5 ms
     servo.begin();
     pwmMeter.begin();
+
+    pcfLeds.write(0xFF);       // LEDs apagados (activos en bajo)
+    buttons_init();
 }
 
 void app_loop(void)
@@ -29,6 +35,8 @@ void app_loop(void)
     usb.poll();
     servo.poll();
     pwmMeter.poll();
+    ledSeq.poll();
+    buttons_poll();
 
     if (usb.connectionOpened()) {
         // Etapas siguientes: avisar a la OLED que hay un PC conectado.

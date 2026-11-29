@@ -40,8 +40,10 @@ void PwmMeter::poll()
 
 void PwmMeter::onCaptureIsr()
 {
-	const uint32_t p = HAL_TIM_ReadCapturedValue(htim, TIM_CHANNEL_1) + 1U;
-	const uint32_t h = HAL_TIM_ReadCapturedValue(htim, TIM_CHANNEL_2) + 1U;
+    // El contador va de 0 a N-1 durante un período de N cuentas: el flanco llega
+    // cuando marca N-1, así que el período real es CCR1 + 1 (igual que ARR + 1).
+    const uint32_t p = HAL_TIM_ReadCapturedValue(htim, TIM_CHANNEL_1) + 1U;
+    const uint32_t h = HAL_TIM_ReadCapturedValue(htim, TIM_CHANNEL_2) + 1U;
 
     if (overflowed) {
         // Primer flanco después de un silencio: CCR1 no es un período real
