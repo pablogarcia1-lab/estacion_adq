@@ -6,15 +6,29 @@
 #include "app.h"
 #include "usb_link.h"
 #include "usb_cmd.h"
+#include "gpio_out.h"
+#include "pwm.h"
+#include "pwm_meas.h"
+#include "servo.h"
 
 void app_init(void)
 {
     usb.init();
+
+    out1.set(false);
+    out2.set(false);
+
+    pwm1.begin(1000, 500);     // 1 kHz, 50 %
+    pwm2.begin(50, 75);        // 50 Hz; el servo fija enseguida el pulso de 1,5 ms
+    servo.begin();
+    pwmMeter.begin();
 }
 
 void app_loop(void)
 {
     usb.poll();
+    servo.poll();
+    pwmMeter.poll();
 
     if (usb.connectionOpened()) {
         // Etapas siguientes: avisar a la OLED que hay un PC conectado.
