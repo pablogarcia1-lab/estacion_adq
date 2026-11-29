@@ -22,7 +22,8 @@
 #include "usbd_cdc_if.h"
 
 /* USER CODE BEGIN INCLUDE */
-
+#include <string.h>
+#include "usb_link.h"
 /* USER CODE END INCLUDE */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -94,6 +95,7 @@ uint8_t UserRxBufferFS[APP_RX_DATA_SIZE];
 uint8_t UserTxBufferFS[APP_TX_DATA_SIZE];
 
 /* USER CODE BEGIN PRIVATE_VARIABLES */
+static uint8_t lineCoding[7] = {0x00, 0xC2, 0x01, 0x00, 0x00, 0x00, 0x08};
 
 /* USER CODE END PRIVATE_VARIABLES */
 
@@ -220,16 +222,19 @@ static int8_t CDC_Control_FS(uint8_t cmd, uint8_t* pbuf, uint16_t length)
   /* 6      | bDataBits  |   1   | Number Data bits (5, 6, 7, 8 or 16).          */
   /*******************************************************************************/
     case CDC_SET_LINE_CODING:
+    memcpy(lineCoding, pbuf, sizeof(lineCoding));
+   break;
 
-    break;
+   case CDC_GET_LINE_CODING:
+	 memcpy(pbuf, lineCoding, sizeof(lineCoding));
+   break;
 
-    case CDC_GET_LINE_CODING:
-
-    break;
-
-    case CDC_SET_CONTROL_LINE_STATE:
-
-    break;
+   case CDC_SET_CONTROL_LINE_STATE:
+   {
+	 USBD_SetupReqTypedef *req = (USBD_SetupReqTypedef *)pbuf;
+	 usb_link_set_dtr((req->wValue & 0x0001U) ? 1U : 0U);
+   }
+   break;
 
     case CDC_SEND_BREAK:
 
@@ -261,6 +266,7 @@ static int8_t CDC_Control_FS(uint8_t cmd, uint8_t* pbuf, uint16_t length)
 static int8_t CDC_Receive_FS(uint8_t* Buf, uint32_t *Len)
 {
   /* USER CODE BEGIN 6 */
+  usb_link_rx_isr(Buf, *Len);
   USBD_CDC_SetRxBuffer(&hUsbDeviceFS, &Buf[0]);
   USBD_CDC_ReceivePacket(&hUsbDeviceFS);
   return (USBD_OK);
@@ -316,7 +322,22 @@ static int8_t CDC_TransmitCplt_FS(uint8_t *Buf, uint32_t *Len, uint8_t epnum)
 }
 
 /* USER CODE BEGIN PRIVATE_FUNCTIONS_IMPLEMENTATION */
+/* 1 si el endpoint de transmisión todavía está enviando el paquete anterior */
+	uint8_t CDC_IsTxBusy(void)
+	{
+	USBD_CDC_HandleTypeDef *hcdc = (USBD_CDC_HandleTypeDef *)hUsbDeviceFS.pClassData;
+	if (hcdc == NULL)
+	{
+	return 1U;
+	}
+	return (hcdc->TxState != 0U) ? 1U : 0U;
+	}
 
+	/* 1 si el PC ya enumeró y configuró el dispositivo */
+	uint8_t CDC_IsConfigured(void)
+	{
+	return (hUsbDeviceFS.dev_state == USBD_STATE_CONFIGURED) ? 1U : 0U;
+	}
 /* USER CODE END PRIVATE_FUNCTIONS_IMPLEMENTATION */
 
 /**
