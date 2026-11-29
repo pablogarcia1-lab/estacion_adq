@@ -13,6 +13,7 @@
 #include "pcf8574.h"
 #include "led_seq.h"
 #include "buttons.h"
+#include "adc_acq.h"
 
 void app_init(void)
 {
@@ -28,6 +29,7 @@ void app_init(void)
 
     pcfLeds.write(0xFF);       // LEDs apagados (activos en bajo)
     buttons_init();
+    adc.begin();
 }
 
 void app_loop(void)
@@ -37,12 +39,21 @@ void app_loop(void)
     pwmMeter.poll();
     ledSeq.poll();
     buttons_poll();
+    adc.poll();
 
     if (usb.connectionOpened()) {
         // Etapas siguientes: avisar a la OLED que hay un PC conectado.
     }
     if (usb.connectionClosed()) {
-        // Etapas siguientes: detener ADC STREAM si estaba activo.
+        // Nadie escucha: se detiene el envío continuo para no llenar la cola
+        adc.stopStream();
+        adc.abortBlock();
+    }
+
+    // Mientras se envía un bloque DATA no se atienden comandos: su respuesta
+    // quedaría en medio de la línea. Los bytes esperan en el buffer de RX.
+    if (adc.isSendingBlock()) {
+        return;
     }
 
     char line[UsbLink::LINE_MAX + 1];

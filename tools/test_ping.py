@@ -13,7 +13,7 @@ PRUEBAS = [
     (b"PING\n", "OK PONG"),
     (b"ping\n", "OK PONG"),                 # minúsculas
     (b"PING\r\n", "OK PONG"),               # fin de línea de Windows
-    (b"VER\n", "OK ESTACION_ADQ 0.3"),
+    (b"VER\n", "OK ESTACION_ADQ 0.4"),
     (b"HOLA\n", "ERR UNKNOWN_CMD"),
     (b"PING EXTRA\n", "ERR ARGS"),
     (b"A B C D E F G H I\n", "ERR TOO_MANY_ARGS"),

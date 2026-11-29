@@ -21,6 +21,7 @@
 #include "i2c_bus.h"
 #include "pcf8574.h"
 #include "led_seq.h"
+#include "adc_acq.h"
 
 #include <cctype>
 #include <cstdlib>
@@ -104,7 +105,7 @@ void cmdPing(int argc, char **)
 void cmdVer(int argc, char **)
 {
     if (argc != 1) { usb.write("ERR ARGS\n"); return; }
-    usb.write("OK ESTACION_ADQ 0.3\n");
+    usb.write("OK ESTACION_ADQ 0.4\n");
 }
 
 /* ---------- OUT ----------
@@ -339,6 +340,91 @@ void cmdSeq(int argc, char **argv)
     usb.printf("OK SEQ %lu %lu\n", static_cast<unsigned long>(n), static_cast<unsigned long>(ms));
 }
 
+/* ---------- ADC ----------
+ * Canales: 0 = PA1 (potenciómetro), 1 = PA4 (LDR), 2 = PA5 (señal de prueba)
+ * ADC RD <ch>                    -> OK <raw> <voltios>
+ * ADC RD ALL                     -> OK <raw0> <raw1> <raw2>
+ * ADC STREAM <ch|ALL> <ms>       -> OK STREAM ...  y luego, cada <ms>:
+ *                                   ADC <ch> <raw> <voltios>   o   ADC ALL <r0> <r1> <r2>
+ * ADC STOP                       -> OK STOP
+ * ADC BLOCK <ch> <N> <fs>        -> DATA <N> <fs real> v1 v2 ... vN   (N potencia de 2)
+ * ADC FS                         -> OK FS <fs programada> <fs medida> <errores>
+ */
+bool parseAdcCh(const char *s, int &ch)
+{
+    if (eq(s, "ALL")) {
+        ch = AdcAcq::ALL;
+        return true;
+    }
+    uint32_t v;
+    if (!parseU32(s, v) || v >= AdcAcq::NCH) {
+        return false;
+    }
+    ch = static_cast<int>(v);
+    return true;
+}
+
+void printX100(const char *prefix, uint32_t v)
+{
+    usb.printf("%s%lu.%02lu", prefix, static_cast<unsigned long>(v / 100U), static_cast<unsigned long>(v % 100U));
+}
+
+void cmdAdc(int argc, char **argv)
+{
+    if (argc < 2) { usb.write("ERR ARGS\n"); return; }
+
+    if (eq(argv[1], "RD") && argc == 3) {
+        int ch;
+        if (!parseAdcCh(argv[2], ch)) { usb.write("ERR CHANNEL\n"); return; }
+        if (ch == AdcAcq::ALL) {
+            usb.printf("OK %u %u %u\n", adc.latest(0), adc.latest(1), adc.latest(2));
+            return;
+        }
+        const uint16_t raw = adc.latest(static_cast<uint8_t>(ch));
+        const uint32_t mv = AdcAcq::rawToMv(raw);
+        usb.printf("OK %u %lu.%03lu\n", raw, static_cast<unsigned long>(mv / 1000U),
+                   static_cast<unsigned long>(mv % 1000U));
+        return;
+    }
+
+    if (eq(argv[1], "STREAM") && argc == 4) {
+        int ch;
+        uint32_t ms;
+        if (!parseAdcCh(argv[2], ch)) { usb.write("ERR CHANNEL\n"); return; }
+        if (!parseU32(argv[3], ms))   { usb.write("ERR VALUE\n"); return; }
+        if (adc.startStream(ch, ms) != AdcAcq::Result::Ok) { usb.write("ERR RANGE\n"); return; }
+        usb.printf("OK STREAM %s %lu\n", argv[2], static_cast<unsigned long>(ms));
+        return;
+    }
+
+    if (eq(argv[1], "STOP") && argc == 2) {
+        adc.stopStream();
+        adc.abortBlock();
+        usb.write("OK STOP\n");
+        return;
+    }
+
+    if (eq(argv[1], "BLOCK") && argc == 5) {
+        int ch;
+        uint32_t n, fs;
+        if (!parseAdcCh(argv[2], ch) || ch == AdcAcq::ALL) { usb.write("ERR CHANNEL\n"); return; }
+        if (!parseU32(argv[3], n) || !parseU32(argv[4], fs)) { usb.write("ERR VALUE\n"); return; }
+        const AdcAcq::Result r = adc.startBlock(static_cast<uint8_t>(ch), static_cast<uint16_t>(n > 0xFFFFU ? 0U : n), fs);
+        if (r == AdcAcq::Result::Busy)  { usb.write("ERR BUSY\n"); return; }
+        if (r == AdcAcq::Result::Range) { usb.write("ERR RANGE\n"); return; }
+        return;     // la respuesta es la línea DATA cuando el bloque esté completo
+    }
+
+    if (eq(argv[1], "FS") && argc == 2) {
+        printX100("OK FS ", adc.fsConfigX100());
+        printX100(" ", adc.fsMeasuredX100());
+        usb.printf(" %lu\n", static_cast<unsigned long>(adc.errorCount()));
+        return;
+    }
+
+    usb.write("ERR ARGS\n");
+}
+
 const Command table[] = {
     {"PING",  cmdPing},
     {"VER",   cmdVer},
@@ -348,6 +434,7 @@ const Command table[] = {
     {"I2C",   cmdI2c},
     {"PCF",   cmdPcf},
     {"SEQ",   cmdSeq},
+    {"ADC",   cmdAdc},
 };
 
 /*
