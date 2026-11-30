@@ -39,6 +39,9 @@ void AdcAcq::setFs(uint32_t fs)
     arr = (TIM2_TICK + fs / 2U) / fs - 1U;
     __HAL_TIM_SET_AUTORELOAD(&htim2, arr);
     htim2.Instance->EGR = TIM_EGR_UG;      // aplicar ya, sin esperar el período anterior
+    // La medición anterior ya no vale; el próximo intervalo mezcla las dos fs y se descarta
+    halfPeriodCycles = 0;
+    measSkip = true;
 }
 
 uint32_t AdcAcq::fsConfigX100() const
@@ -136,7 +139,11 @@ void AdcAcq::abortBlock()
 void AdcAcq::onHalfIsr(bool secondHalf)
 {
     const uint32_t now = DWT->CYCCNT;
-    halfPeriodCycles = now - lastHalfCycles;   // la resta sin signo funciona aunque CYCCNT dé la vuelta
+    if (measSkip) {
+        measSkip = false;
+    } else {
+        halfPeriodCycles = now - lastHalfCycles;   // la resta sin signo funciona aunque CYCCNT dé la vuelta
+    }
     lastHalfCycles = now;
 
     if (state == State::Arming) {

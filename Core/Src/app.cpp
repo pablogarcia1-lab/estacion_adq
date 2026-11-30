@@ -35,6 +35,7 @@ void app_init(void)
 void app_loop(void)
 {
     usb.poll();
+    out_poll();
     servo.poll();
     pwmMeter.poll();
     ledSeq.poll();

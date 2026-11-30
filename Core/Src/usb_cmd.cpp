@@ -105,22 +105,26 @@ void cmdPing(int argc, char **)
 void cmdVer(int argc, char **)
 {
     if (argc != 1) { usb.write("ERR ARGS\n"); return; }
-    usb.write("OK ESTACION_ADQ 0.4\n");
+    usb.write("OK ESTACION_ADQ 0.5\n");
 }
 
 /* ---------- OUT ----------
- * OUT <1|2> ON|OFF|TOGGLE|GET   -> OK <n> ON|OFF
- * OUT GET                       -> OK 1 ON|OFF 2 ON|OFF
+ * OUT <1|2> ON|OFF|TOGGLE|GET   -> OK <n> ON|OFF|BLINK
+ * OUT <1|2> BLINK [ms]          -> OK <n> BLINK   (ampliación: alterna sola cada ms, 50..5000, por defecto 500)
+ * OUT GET                       -> OK 1 <estado> 2 <estado>
+ * ON, OFF y TOGGLE cancelan el parpadeo.
  */
 const char *onOff(bool v) { return v ? "ON" : "OFF"; }
+
+const char *outState(const DigitalOut &o) { return o.isBlinking() ? "BLINK" : onOff(o.get()); }
 
 void cmdOut(int argc, char **argv)
 {
     if (argc == 2 && eq(argv[1], "GET")) {
-        usb.printf("OK 1 %s 2 %s\n", onOff(out1.get()), onOff(out2.get()));
+        usb.printf("OK 1 %s 2 %s\n", outState(out1), outState(out2));
         return;
     }
-    if (argc != 3) { usb.write("ERR ARGS\n"); return; }
+    if (argc != 3 && !(argc == 4 && eq(argv[2], "BLINK"))) { usb.write("ERR ARGS\n"); return; }
 
     uint32_t n;
     if (!parseU32(argv[1], n)) { usb.write("ERR VALUE\n"); return; }
@@ -130,9 +134,15 @@ void cmdOut(int argc, char **argv)
     if (eq(argv[2], "ON"))           { o->set(true); }
     else if (eq(argv[2], "OFF"))     { o->set(false); }
     else if (eq(argv[2], "TOGGLE"))  { o->toggle(); }
+    else if (eq(argv[2], "BLINK")) {
+        uint32_t ms = 500;
+        if (argc == 4 && !parseU32(argv[3], ms)) { usb.write("ERR VALUE\n"); return; }
+        if (ms < DigitalOut::BLINK_MIN_MS || ms > DigitalOut::BLINK_MAX_MS) { usb.write("ERR RANGE\n"); return; }
+        o->blink(ms);
+    }
     else if (!eq(argv[2], "GET"))    { usb.write("ERR ARGS\n"); return; }
 
-    usb.printf("OK %lu %s\n", static_cast<unsigned long>(n), onOff(o->get()));
+    usb.printf("OK %lu %s\n", static_cast<unsigned long>(n), outState(*o));
 }
 
 /* ---------- PWM ----------
@@ -247,14 +257,18 @@ void cmdI2c(int argc, char **argv)
     if (h == nullptr) { usb.write("ERR CHANNEL\n"); return; }
 
     uint8_t found[16];
-    const uint8_t n = i2c_scan(h, found, sizeof(found));
-    if (n == 0U) {
+    const int n = i2c_scan(h, found, sizeof(found));
+    if (n < 0) {
+        usb.write("ERR I2C_BUS\n");      // SDA o SCL en 0: sin pull-ups o nada conectado
+        return;
+    }
+    if (n == 0) {
         usb.write("OK NONE\n");
         return;
     }
     char resp[3 + 16 * 5 + 2] = "OK";
     size_t len = 2;
-    for (uint8_t i = 0; i < n && i < sizeof(found); ++i) {
+    for (int i = 0; i < n && i < static_cast<int>(sizeof(found)); ++i) {
         static const char hex[] = "0123456789ABCDEF";
         resp[len++] = ' ';
         resp[len++] = '0';

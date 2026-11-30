@@ -15,8 +15,8 @@ class Servo {
 public:
     // Valores seguros de partida. Se pueden ampliar después de probar el servo
     // (muchos SG90 llegan a 180° con unos 500 a 2400 µs).
-    static constexpr uint16_t MIN_US  = 1000;
-    static constexpr uint16_t MAX_US  = 2000;
+    static constexpr uint16_t MIN_US  = 600;
+    static constexpr uint16_t MAX_US  = 2500;
     static constexpr uint16_t STEP_US = 10;   // 10 µs cada 10 ms: todo el recorrido en ~1 s
     static constexpr uint32_t STEP_MS = 10;
 

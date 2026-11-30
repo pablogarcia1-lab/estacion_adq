@@ -52,7 +52,7 @@ public:
     bool   isSendingBlock() const { return state == State::Sending; }
 
     uint32_t fsConfigX100() const;                  // fs programada x100
-    uint32_t fsMeasuredX100() const;                // fs medida con el contador DWT x100
+    uint32_t fsMeasuredX100() const;                // fs medida con el contador DWT x100 (0 = midiendo)
     uint32_t errorCount() const { return errors; }
 
     // Llamadas desde los callbacks de HAL (interrupción del DMA)
@@ -86,7 +86,8 @@ private:
 
     // medición de fs real
     volatile uint32_t lastHalfCycles = 0;
-    volatile uint32_t halfPeriodCycles = 0;
+    volatile uint32_t halfPeriodCycles = 0;   // 0 = todavía midiendo
+    volatile bool     measSkip = true;        // el primer intervalo tras cambiar fs mezcla dos fs
 
     volatile bool restartPending = false;
     uint32_t errors = 0;

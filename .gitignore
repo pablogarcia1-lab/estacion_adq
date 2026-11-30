@@ -1,3 +1,5 @@
 Debug/
 Release/
 *.launch
+__pycache__/
+gui/config.json
