@@ -43,32 +43,18 @@ const char *i2c_result_text(I2cResult r)
     return "I2C";
 }
 
-/*
- * En reposo, las resistencias de pull-up mantienen SDA y SCL en 1. Si alguna
- * está en 0 no tiene sentido escanear: el periférico vería el bus ocupado y
- * HAL esperaría su timeout interno (25 ms) en cada una de las 112 direcciones.
- * El nivel se lee del registro de entrada del puerto, que funciona aunque el
- * pin esté en modo función alternativa.
- */
-static bool i2c_lines_high(I2C_HandleTypeDef *hi2c)
-{
-    if (hi2c->Instance == I2C1) {        // PB6 = SCL, PB7 = SDA
-        return HAL_GPIO_ReadPin(GPIOB, GPIO_PIN_6) == GPIO_PIN_SET &&
-               HAL_GPIO_ReadPin(GPIOB, GPIO_PIN_7) == GPIO_PIN_SET;
-    }
-    if (hi2c->Instance == I2C2) {        // PB10 = SCL, PB3 = SDA
-        return HAL_GPIO_ReadPin(GPIOB, GPIO_PIN_10) == GPIO_PIN_SET &&
-               HAL_GPIO_ReadPin(GPIOB, GPIO_PIN_3) == GPIO_PIN_SET;
-    }
-    return true;
-}
-
 int i2c_scan(I2C_HandleTypeDef *hi2c, uint8_t *found, uint8_t maxFound)
 {
-    if (!i2c_lines_high(hi2c)) {
-        i2c_check(hi2c, HAL_BUSY);       // deja el periférico reiniciado
-        return -1;
-    }
+    /*
+     * HAL_I2C_IsDeviceReady devuelve:
+     *   HAL_OK     -> alguien respondió con ACK en esa dirección
+     *   HAL_ERROR  -> nadie respondió (NACK). Ojo: en esta función HAL no carga
+     *                 HAL_I2C_ERROR_AF en ErrorCode, así que no se puede usar
+     *                 i2c_check para distinguirlo; HAL_ERROR aquí es "no hay nadie".
+     *   HAL_BUSY / HAL_TIMEOUT -> el bus no está en reposo (sin pull-ups, nada
+     *                 conectado o una línea en corto). Se aborta enseguida en vez
+     *                 de esperar el timeout de HAL en las 112 direcciones.
+     */
     int n = 0;
     for (uint8_t addr = 0x08; addr <= 0x77; ++addr) {
         // HAL trabaja con la dirección de 7 bits corrida un lugar a la izquierda:
@@ -79,8 +65,9 @@ int i2c_scan(I2C_HandleTypeDef *hi2c, uint8_t *found, uint8_t maxFound)
                 found[n] = addr;
             }
             ++n;
-        } else if (i2c_check(hi2c, st) != I2cResult::Nack) {
-            return -1;                   // error de bus o timeout: se aborta en vez de seguir esperando
+        } else if (st != HAL_ERROR) {
+            i2c_check(hi2c, st);         // reinicia el periférico
+            return -1;
         }
     }
     return n;

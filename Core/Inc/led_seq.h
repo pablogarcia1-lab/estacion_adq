@@ -13,7 +13,7 @@
 
 class LedSequencer {
 public:
-    static constexpr uint8_t  NUM_LEDS   = 4;     // cambiar a 8 si se conectan los 8 LEDs
+    static constexpr uint8_t  NUM_LEDS   = 8;     // las secuencias recorren P0..P7 aunque no todos tengan LED
     static constexpr uint8_t  NUM_SEQ    = 7;
     static constexpr uint32_t PERIOD_MIN = 50;    // ms entre pasos
     static constexpr uint32_t PERIOD_MAX = 2000;

@@ -31,6 +31,9 @@ I2cResult Pcf8574::read(uint8_t &value)
 bool Pcf8574::probe()
 {
     const HAL_StatusTypeDef st = HAL_I2C_IsDeviceReady(hi2c, static_cast<uint16_t>(addr << 1), 2, TIMEOUT_MS);
-    present = (i2c_check(hi2c, st) == I2cResult::Ok);
+    if (st != HAL_OK && st != HAL_ERROR) {
+        i2c_check(hi2c, st);             // BUSY o TIMEOUT: reiniciar el periférico
+    }
+    present = (st == HAL_OK);            // HAL_ERROR aquí significa NACK (nadie respondió)
     return present;
 }
