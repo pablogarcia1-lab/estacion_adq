@@ -105,7 +105,7 @@ void cmdPing(int argc, char **)
 void cmdVer(int argc, char **)
 {
     if (argc != 1) { usb.write("ERR ARGS\n"); return; }
-    usb.write("OK ESTACION_ADQ 0.5\n");
+    usb.write("OK ESTACION_ADQ 0.6\n");
 }
 
 /* ---------- OUT ----------
@@ -361,7 +361,8 @@ void cmdSeq(int argc, char **argv)
  * ADC STREAM <ch|ALL> <ms>       -> OK STREAM ...  y luego, cada <ms>:
  *                                   ADC <ch> <raw> <voltios>   o   ADC ALL <r0> <r1> <r2>
  * ADC STOP                       -> OK STOP
- * ADC BLOCK <ch> <N> <fs>        -> DATA <N> <fs real> v1 v2 ... vN   (N potencia de 2)
+ * ADC BLOCK <ch> <N> <fs>        -> OK BLOCK <N> <fs> de inmediato, y cuando el bloque está
+ *                                   completo, la línea DATA <N> <fs real> v1 v2 ... vN
  * ADC FS                         -> OK FS <fs programada> <fs medida> <errores>
  */
 bool parseAdcCh(const char *s, int &ch)
@@ -426,7 +427,13 @@ void cmdAdc(int argc, char **argv)
         const AdcAcq::Result r = adc.startBlock(static_cast<uint8_t>(ch), static_cast<uint16_t>(n > 0xFFFFU ? 0U : n), fs);
         if (r == AdcAcq::Result::Busy)  { usb.write("ERR BUSY\n"); return; }
         if (r == AdcAcq::Result::Range) { usb.write("ERR RANGE\n"); return; }
-        return;     // la respuesta es la línea DATA cuando el bloque esté completo
+        /*
+         * Se confirma de inmediato. La línea DATA llega después, cuando el bloque
+         * está completo, igual que las líneas del stream. Así cada comando tiene
+         * su respuesta en orden, aunque mientras tanto se envíen otros comandos.
+         */
+        usb.printf("OK BLOCK %lu %lu\n", static_cast<unsigned long>(n), static_cast<unsigned long>(fs));
+        return;
     }
 
     if (eq(argv[1], "FS") && argc == 2) {

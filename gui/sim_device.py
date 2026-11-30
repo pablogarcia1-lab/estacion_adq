@@ -225,6 +225,7 @@ class SimSerial:
             fs_real = 1e6 / (arr + 1)
             t = np.arange(n) / fs_real + (time.monotonic() - self.t0)
             v = [int(np.clip(self._senal(ch, ti), 0, 4095)) for ti in t]
+            self._send(f"OK BLOCK {n} {fs}")
             self._send(f"DATA {n} {fs_real:.2f} " + " ".join(map(str, v)))
         else:
             self._send("ERR ARGS")

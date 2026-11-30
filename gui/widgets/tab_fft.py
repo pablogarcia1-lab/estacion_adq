@@ -73,15 +73,25 @@ class TabFft(ttk.Frame):
         self.app.cfg.update(fft_canal=ch, fft_n=n, fft_fs=fs, fft_ventana=self.cb_win.get(), fft_db=self.var_db.get())
         self.esperando = True
         self.lb_pico.configure(text=f"Adquiriendo {n} muestras a {fs} Hz ({n / fs * 1000:.0f} ms)...")
-        # tiempo de espera: captura + media vuelta descartada + transmisión
-        self.app.proto.send(f"ADC BLOCK {ch} {n} {fs}", self._resp, timeout=3 + 2 * n / fs)
+        self._id_bloque = getattr(self, "_id_bloque", 0) + 1
+        self.app.proto.send(f"ADC BLOCK {ch} {n} {fs}", self._resp)
+        # Si el bloque no llega en el tiempo de captura más un margen, se libera la espera
+        mi_id = self._id_bloque
+        self.after(int((3 + 2 * n / fs) * 1000), lambda: self._vencido(mi_id))
 
     def _resp(self, ok, r):
-        self.esperando = False
-        if not ok:
+        if not ok:                       # OK BLOCK: aceptado, los datos llegan después
+            self.esperando = False
             self.lb_pico.configure(text=f"Error: {r}")
 
+    def _vencido(self, mi_id):
+        if self.esperando and mi_id == self._id_bloque:
+            self.esperando = False
+            self.lb_pico.configure(text="El bloque no llegó a tiempo")
+            self.app.evento("Bloque DATA no recibido a tiempo")
+
     def on_data(self, n, fs, valores):
+        self.esperando = False
         self.raw = valores
         self.fs = fs
         self._recalcular()

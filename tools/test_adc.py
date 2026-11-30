@@ -42,6 +42,9 @@ def bloque(s, canal, n, fs):
     """Pide un bloque y devuelve (fs_real, muestras en voltios)."""
     s.write(f"ADC BLOCK {canal} {n} {fs}\n".encode())
     s.timeout = 3 + 2 * n / fs
+    ok = s.readline().decode(errors="replace").strip()          # OK BLOCK <N> <fs>
+    if not ok.startswith("OK BLOCK"):
+        raise RuntimeError(f"bloque rechazado: {ok}")
     linea = s.readline().decode(errors="replace").strip()
     s.timeout = 1
     partes = linea.split()

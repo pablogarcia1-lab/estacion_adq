@@ -5,10 +5,12 @@ comando y separa los mensajes que llegan sin pedirlos (stream del ADC).
 
 Reglas del firmware que se aprovechan aquí:
   - Cada comando recibe exactamente una línea de respuesta: "OK ..." o "ERR ...".
-    La excepción es ADC BLOCK, cuya respuesta es la línea "DATA ...".
+    ADC BLOCK responde "OK BLOCK" al aceptarse; los datos llegan después en una
+    línea "DATA ..." que no responde a ningún comando (como el stream).
   - Las respuestas llegan en el mismo orden en que se enviaron los comandos.
     Por eso alcanza con una cola FIFO de comandos pendientes.
-  - Las líneas "ADC <ch> ..." y "ADC ALL ..." son del stream y no responden a nada.
+  - Las líneas "ADC <ch> ...", "ADC ALL ..." y "DATA ..." no responden a ningún
+    comando: llegan solas (stream y bloques para la FFT).
 """
 import time
 from collections import deque
@@ -112,10 +114,6 @@ class Protocol:
             except (ValueError, IndexError):
                 self.on_event("Línea DATA mal formada")
                 return
-            if self.pending and self.pending[0].cmd.upper().startswith("ADC BLOCK"):
-                p = self.pending.popleft()
-                if p.callback:
-                    p.callback(True, "DATA")
             self.on_data(n, fs, valores)
             return
 
