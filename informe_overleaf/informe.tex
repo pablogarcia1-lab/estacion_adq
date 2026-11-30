@@ -1,0 +1,292 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-tabla,es-nodecimaldot]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds,calc}
+\usepackage[siunitx]{circuitikz}
+\usepackage{siunitx}
+\sisetup{output-decimal-marker={,}, group-minimum-digits=5}
+\usepackage{caption}
+\captionsetup{font=small, labelfont=bf}
+\usepackage{subcaption}
+\usepackage{enumitem}
+\setlist{nosep, leftmargin=1.2em}
+\usepackage{listings}
+\lstset{basicstyle=\ttfamily\footnotesize, columns=fullflexible, frame=single,
+  framerule=0.3pt, rulecolor=\color{gray!60}, xleftmargin=2pt, xrightmargin=2pt}
+\usepackage[hidelinks]{hyperref}
+\usepackage{ifthen}
+\usepackage[section]{placeins}
+
+% ---- Datos de la portada: cambiar aquí ----
+\newcommand{\autor}{Juan Pablo Garcia Henao}
+\newcommand{\codigo}{1128904360}
+\newcommand{\profesor}{Arley Bejarano Martínez}
+\newcommand{\universidad}{Universidad Tecnológica de Pereira}
+\newcommand{\programa}{Ingeniería Electrónica}
+
+% Figura que puede faltar todavía: si no existe, deja un recuadro
+\newcommand{\figuraOpcional}[3]{%
+  \IfFileExists{#1}{\includegraphics[width=#2]{#1}}{%
+    \fbox{\parbox[c][#3][c]{\dimexpr#2-2\fboxsep-2\fboxrule\relax}{\centering\small\color{gray}Falta la imagen\\\texttt{\detokenize{#1}}}}}}
+
+\setlength{\parskip}{3pt}
+\setlength{\parindent}{0pt}
+
+\begin{document}
+
+\begin{center}
+{\large \universidad\quad·\quad \programa}\\[2pt]
+{\normalsize Sistemas Embebidos, trabajo final}\\[8pt]
+{\LARGE\bfseries Estación de adquisición y control con STM32F411}\\[4pt]
+{\large USB CDC, interfaz en Python, PCF8574, ADC con FFT y PWM}\\[8pt]
+\autor\ (\codigo)\quad·\quad Profesor: \profesor\quad·\quad 2 de diciembre de 2026
+\end{center}
+\vspace{2pt}
+\hrule
+\vspace{6pt}
+
+\section{Descripción del sistema}
+
+La estación es una placa Black Pill con el STM32F411CEU6 que se conecta al computador por USB como un puerto serie virtual (clase CDC). Desde una interfaz gráfica escrita en Python se pueden manejar dos salidas digitales, dos canales de PWM y un servomotor, escribir y leer dos expansores PCF8574 por I2C, leer tres canales analógicos en tiempo real y pedir bloques de muestras para ver su espectro con la FFT. El firmware no decide nada por su cuenta: responde a comandos de texto, y la lógica de presentación queda en el PC.
+
+Lo obligatorio de la guía está cubierto por el enlace USB, el protocolo de comandos, las salidas GPIO, el PWM, el bus I2C con los PCF8574, el ADC y la FFT. Encima de eso agregué varias ampliaciones: la medición del PWM con el TIM1 en modo captura, el servo con rampa, el ADC de tres canales con DMA disparado por timer, el botón y el pin INT del PCF atendidos por interrupción, siete secuencias de LEDs, la exportación a CSV y el guardado de la configuración de la interfaz. La pantalla OLED quedó solo como reserva (el bus I2C2 está configurado, pero no se usa).
+
+\begin{figure}[!htb]
+\centering
+\input{diagrama_bloques.tex}
+\caption{Diagrama de bloques. El PC y la placa solo se comunican por el enlace USB CDC.}
+\label{fig:bloques}
+\end{figure}
+
+\section{Hardware y conexiones}
+
+El reloj sale del cristal de \SI{25}{MHz} con el PLL en $M=25$, $N=192$, $P=2$ y $Q=4$. Con eso el núcleo corre a \SI{96}{MHz} y el periférico USB recibe exactamente los \SI{48}{MHz} que necesita; con \SI{100}{MHz}, que es el máximo del chip, no se puede sacar \SI{48}{MHz} exactos. Los timers de APB1 (TIM2, TIM3 y TIM4) y los de APB2 (TIM1) quedan todos a \SI{96}{MHz}, así que el mismo cálculo de preescalador sirve para todos.
+
+\begin{table}[!htb]
+\centering\small
+\begin{tabular}{@{}lll@{\hspace{1.5em}}lll@{}}
+\toprule
+Pin & Función & Periférico & Pin & Función & Periférico\\
+\midrule
+PA1 & potenciómetro (CH0) & ADC1 IN1 & PB6/PB7 & SCL/SDA, \SI{100}{kHz} & I2C1\\
+PA4 & LDR en divisor (CH1) & ADC1 IN4 & PB1 & INT de los PCF & EXTI1\\
+PA5 & PWM 1 filtrado (CH2) & ADC1 IN5 & PA0 & botón KEY & EXTI0\\
+PA6 & PWM 1 & TIM3 CH1 & PC13 & OUT1 (LED de la placa) & GPIO\\
+PA8 & medición de PWM & TIM1 CH1 & PB12 & OUT2 & GPIO\\
+PB8 & servo (PWM 2) & TIM4 CH3 & PA11/PA12 & USB D$-$/D$+$ & OTG FS\\
+\bottomrule
+\end{tabular}
+\caption{Asignación de pines. PB10/PB3 (I2C2) quedan reservados para la OLED.}
+\label{tab:pines}
+\end{table}
+
+Todo el circuito trabaja a \SI{3,3}{V}. Los PCF8574 se alimentan de 3V3, así que sus pull-ups no llevan ningún pin del microcontrolador a \SI{5}{V}. Los LEDs del expansor se conectan con el ánodo a 3V3 porque el PCF8574 absorbe bastante corriente cuando su salida está en 0, pero entrega muy poca en 1; por eso un LED enciende cuando el bit vale 0. El servo no puede tomar su corriente del USB: con esa alimentación vibraba sin moverse, así que lo alimenté con un regulador 7805 aparte y la tierra en común.
+
+\begin{figure}[!htb]
+\centering
+\resizebox{0.97\linewidth}{!}{\input{esquema_conexiones.tex}}
+\caption{Esquema de conexiones. La línea punteada es el puente que lleva el PWM 1 a la entrada de captura del TIM1.}
+\label{fig:esquema}
+\end{figure}
+
+\section{Firmware}
+
+El proyecto se generó con STM32CubeMX y se programó en STM32CubeIDE usando HAL. Cambié \texttt{main.c} por \texttt{main.cpp}, que solo llama a \texttt{app\_init()} una vez y a \texttt{app\_loop()} en el bucle infinito. Cada periférico tiene su propio módulo en C++ (\texttt{usb\_link}, \texttt{pwm}, \texttt{servo}, \texttt{pwm\_meas}, \texttt{pcf8574}, \texttt{adc\_acq}, \texttt{led\_seq}, \texttt{buttons}); los callbacks que llama la HAL están declarados con \texttt{extern "C"} para que el enlazador los encuentre. No hay ningún \texttt{HAL\_Delay}: todo lo que depende del tiempo (parpadeo, rampa del servo, secuencias, antirrebote) compara contra \texttt{HAL\_GetTick()} dentro de su función \texttt{poll()}, y así el bucle principal nunca se queda bloqueado.
+
+\paragraph{USB.} Los bytes que llegan por USB entran en una interrupción (\texttt{CDC\_Receive\_FS}). Ahí solo se copian a un buffer circular; el bucle principal arma las líneas y ejecuta los comandos. Como el buffer tiene un único productor (la ISR) y un único consumidor (el bucle), basta con que los índices sean \texttt{volatile} para no perder datos. Para enviar, \texttt{CDC\_Transmit\_FS} no copia los datos, así que el mensaje se guarda en un buffer que sigue existiendo hasta que termina la transferencia, y antes de reutilizarlo se revisa que el USB esté libre.
+
+\paragraph{PWM y su medición.} Para una frecuencia $f$ se busca el preescalador más pequeño que deje el ARR por debajo de 65\,535, con $f = \SI{96}{MHz}/[(PSC+1)(ARR+1)]$. Al cambiar la frecuencia se genera un evento de actualización (bit UG) para que el cambio se vea de inmediato. El TIM1 está en modo \emph{PWM input}: el flanco de subida reinicia el contador, el canal 1 captura el período y el canal 2 el ancho del pulso. Los dos valores llevan $+1$ porque el contador arranca en 0 después del reset.
+
+\paragraph{ADC con DMA.} El ADC1 convierte en modo scan los tres canales cada vez que el TIM2 da un disparo (TRGO), y el DMA2 deja los resultados en un buffer circular. Las interrupciones de mitad y de fin del DMA copian la mitad que ya está quieta, mientras el DMA sigue llenando la otra. La frecuencia de muestreo va de \SI{100}{Hz} a \SI{20}{kHz}; la real se mide con el contador de ciclos DWT para que la FFT use la fs verdadera y no la nominal.
+
+\paragraph{Interrupciones.} La Tabla~\ref{tab:nvic} resume las prioridades. El DMA del ADC va por encima del USB porque si se atrasa se pierden muestras; el USB, en cambio, puede esperar unos microsegundos. Los pulsadores van al final: el antirrebote es de \SI{150}{ms} y no necesitan más. En sus interrupciones solo se levanta una bandera, porque leer el PCF8574 por I2C dentro de una ISR la alargaría demasiado; la lectura se hace después en el bucle. Los cuatro botones del expansor 0x21 arrancan o paran la secuencia de LEDs, pasan a la siguiente y la aceleran o la frenan, y el botón KEY de la placa la arranca o la para. Si el pin INT no llegara a dispararse, el bucle igual lee el expansor cada \SI{100}{ms}.
+
+\begin{table}[!htb]
+\centering\small
+\begin{tabular}{@{}clp{9cm}@{}}
+\toprule
+Prioridad & Fuente & Para qué\\
+\midrule
+0 & SysTick & base de tiempo de la HAL (\texttt{HAL\_GetTick})\\
+1 & DMA2 Stream 0 & medio bloque del ADC listo\\
+2 & USB OTG FS & recepción y fin de transmisión\\
+3 & TIM1 & captura de período y ancho del PWM\\
+4 & I2C2 / DMA1 Stream 7 & reservado para la OLED\\
+5 & EXTI0, EXTI1 & botón KEY e INT de los PCF8574\\
+\bottomrule
+\end{tabular}
+\caption{Prioridades del NVIC (0 es la más alta).}
+\label{tab:nvic}
+\end{table}
+
+\section{Protocolo de comunicación}
+
+Los comandos son líneas de texto ASCII que terminan en \verb|\n| (también acepta \verb|\r| y \verb|\r\n|), con un máximo de 96 caracteres. Cada comando recibe enseguida una única respuesta, \texttt{OK ...} o \texttt{ERR <motivo>}, en el mismo orden en que se enviaron. Hay solo dos tipos de mensajes que la placa manda por su cuenta: las líneas \texttt{ADC ...} del modo stream y el bloque \texttt{DATA ...}. Como no empiezan con \texttt{OK} ni con \texttt{ERR}, la GUI los separa sin confundirlos con respuestas. La lista completa con todos los errores está en \texttt{docs/PROTOCOLO.md}.
+
+\begin{table}[!htb]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}>{\ttfamily}l X >{\ttfamily}l@{}}
+\toprule
+\normalfont Comando & Qué hace & \normalfont Respuesta\\
+\midrule
+PING & prueba de enlace & OK PONG\\
+VER & versión del firmware & OK ESTACION\_ADQ 0.6\\
+OUT 1 ON|OFF|TOGGLE|BLINK & salidas OUT1 y OUT2 & OK 1 ON\\
+PWM 1 FREQ 1000 DUTY 25 & frecuencia y ciclo útil (canal 1 o 2) & OK 1 FREQ 1000.0 DUTY 25.0\\
+PWM MEAS & lo que mide el TIM1 en PA8 & OK MEAS FREQ 1000.0 DUTY 25.0\\
+SERVO 90 & ángulo de 0 a 180 grados & OK SERVO 90\\
+I2C SCAN & busca dispositivos en I2C1 & OK 0x20 0x21\\
+PCF WR 0x20 0xF0 & escribe un byte en el expansor & OK 0x20 0xF0\\
+PCF RD 0x21 & lee el expansor & OK 0x21 0xFF\\
+SEQ 3 200 / SEQ STOP & secuencia de LEDs y su paso en ms & OK SEQ 3 200\\
+ADC RD 0 & una lectura de un canal & OK 2048 1.650\\
+ADC STREAM ALL 50 & envío periódico cada 50 ms & OK STREAM ALL 50\\
+ADC BLOCK 2 1024 2000 & bloque de un canal para la FFT & OK BLOCK 1024 2000\\
+ADC FS & fs programada, medida y errores & OK FS 2000.00 1999.98 0\\
+\bottomrule
+\end{tabularx}
+\caption{Comandos principales. Los errores tienen la forma \texttt{ERR RANGE}, \texttt{ERR ARGS}, \texttt{ERR I2C\_NACK}, \texttt{ERR BUSY}, etc. Las mayúsculas no importan.}
+\label{tab:protocolo}
+\end{table}
+
+\texttt{ADC BLOCK} fue el caso más delicado. Al principio la respuesta llegaba recién cuando terminaba de enviar los datos, y mientras tanto la GUI mandaba otros comandos que se quedaban sin respuesta. La solución fue contestar \texttt{OK BLOCK <N> <fs>} de inmediato y mandar después el bloque como mensaje asíncrono \texttt{DATA}, en varias líneas. Así el orden comando-respuesta nunca se rompe.
+
+\section{Interfaz gráfica y FFT}
+
+La GUI está hecha con Tkinter y tiene seis pestañas: Conexión, GPIO y PWM, I2C, ADC, FFT y Diagnóstico. Un hilo aparte lee el puerto serie y pone cada línea en una cola; la ventana revisa esa cola cada \SI{20}{ms}, porque Tkinter no se puede tocar desde otro hilo. Los comandos enviados quedan en una cola FIFO y cada respuesta se compara con la forma que se esperaba; si no coincide se descarta como tardía, y eso aparece en la pestaña Diagnóstico. Un \texttt{PING} cada \SI{2}{s} detecta si la placa se desconectó.
+
+La FFT se calcula en el PC con NumPy. A cada bloque se le resta el valor medio, se multiplica por una ventana (Hann, Hamming o rectangular) y se aplica \texttt{rfft}. La magnitud se escala por $2/\sum w[n]$ para que un seno de amplitud $A$ aparezca con altura $A$ sin importar la ventana. La resolución es $\Delta f = f_s/N$; con $f_s=\SI{2000}{Hz}$ y $N=1024$ da \SI{1,95}{Hz}. Si la señal pasa de $f_s/2$, el pico aparece reflejado en $|f - k f_s|$, que es lo que se ve en la prueba de aliasing.
+
+\section{Pruebas y resultados}
+
+Cada parte se probó en la placa real, primero con scripts de \texttt{tools/} y después desde la GUI. La Tabla~\ref{tab:pruebas} resume los resultados.
+
+\begin{table}[!htb]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}l X l@{}}
+\toprule
+Prueba & Cómo se hizo & Resultado\\
+\midrule
+Enlace USB & 277 comandos seguidos con la FFT repitiendo & 277/277 OK\\
+PWM & 27 combinaciones de frecuencia y ciclo útil, medidas con TIM1 & error 0,00\,\%\\
+Servo & 0 a 180 grados, pulso de 600 a \SI{2500}{\micro s} & recorrido completo\\
+I2C & escaneo y escritura del PCF en 0x20 & encontrado, LEDs correctos\\
+Pulsador en el PCF & botón en P4 de 0x20, lectura con \texttt{PCF RD} & 0xFF suelto, 0xEF presionado\\
+Botón KEY & interrupción EXTI0 arranca y para la secuencia & correcto\\
+Secuencias & las siete secuencias más el apagado & correctas\\
+ADC & potenciómetro, LDR y PWM filtrado en modo stream & ver Fig.~\ref{fig:adc}\\
+FFT & PWM de \SI{500}{Hz}, $f_s=\SI{2000}{Hz}$, $N=1024$ & \SI{498,05}{Hz}, \SI{2,022}{V}\\
+Aliasing & PWM de \SI{1500}{Hz} con $f_s=\SI{2000}{Hz}$ & pico en \SI{500}{Hz}\\
+Desconexión & se desconecta el cable con la GUI abierta & detecta y reconecta\\
+\bottomrule
+\end{tabularx}
+\caption{Resumen de pruebas.}
+\label{tab:pruebas}
+\end{table}
+
+\begin{figure}[!htb]
+\centering
+\begin{subfigure}[t]{0.49\linewidth}\centering
+\figuraOpcional{figs/gpio_pwm.png}{\linewidth}{4.2cm}
+\caption{Pestaña GPIO y PWM: PWM 1 a \SI{1}{kHz} y su medición con TIM1.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.49\linewidth}\centering
+\includegraphics[width=\linewidth]{figs/i2c.png}
+\caption{Escaneo del bus y escritura en el PCF8574.}
+\end{subfigure}
+\caption{Salidas e I2C desde la interfaz.}
+\label{fig:gpio}
+\end{figure}
+
+La medición de \SI{500}{Hz} salió en \SI{498,05}{Hz} y no exactamente en 500 porque con $\Delta f=\SI{1,95}{Hz}$ el pico cae en el bin más cercano: 255 bins por \SI{1,953}{Hz}. La amplitud de \SI{2,02}{V} es la de la fundamental de una onda cuadrada de \SI{3,3}{V} con 50\,\% de ciclo, filtrada por la resistencia de \SI{1}{k\Omega} y la entrada del ADC; para una cuadrada ideal sería $2\cdot3{,}3/\pi \approx \SI{2,10}{V}$. Con la ventana rectangular el pico se ensancha y aparecen lóbulos laterales altos, que la ventana Hann reduce mucho (Fig.~\ref{fig:fft}).
+
+\begin{figure}[!htb]
+\centering
+\begin{subfigure}[t]{0.49\linewidth}\centering
+\includegraphics[width=\linewidth,height=4.6cm,keepaspectratio]{figs/fft_lin.png}
+\caption{Ventana Hann, escala lineal.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.49\linewidth}\centering
+\includegraphics[width=\linewidth,height=4.6cm,keepaspectratio]{figs/fft_rect.png}
+\caption{Ventana rectangular: más fuga espectral.}
+\end{subfigure}\\[4pt]
+\begin{subfigure}[t]{0.49\linewidth}\centering
+\includegraphics[width=\linewidth,height=4.6cm,keepaspectratio]{figs/fft_db.png}
+\caption{Hann en dB: se ven los armónicos impares.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.49\linewidth}\centering
+\includegraphics[width=\linewidth,height=4.6cm,keepaspectratio]{figs/fft_alias.png}
+\caption{\SI{1500}{Hz} con $f_s=\SI{2000}{Hz}$: aparece en \SI{500}{Hz}.}
+\end{subfigure}
+\caption{FFT del PWM 1 leído por el canal 2 del ADC.}
+\label{fig:fft}
+\end{figure}
+
+El aliasing también se notó en el modo stream. Con lecturas cada 50 u \SI{80}{ms}, el canal del PWM de \SI{1}{kHz} se veía constante, porque \SI{1000}{Hz} es múltiplo exacto de la tasa de lectura y siempre se muestrea en el mismo punto de la onda. Al subir el PWM a \SI{1003}{Hz} apareció una onda lenta de \SI{3}{Hz} (Fig.~\ref{fig:adc}).
+
+\begin{figure}[!htb]
+\centering
+\begin{subfigure}[t]{0.49\linewidth}\centering
+\includegraphics[width=\linewidth,height=4.6cm,keepaspectratio]{figs/adc_const.png}
+\caption{PWM de \SI{1000}{Hz}: el canal 2 parece constante.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.49\linewidth}\centering
+\includegraphics[width=\linewidth,height=4.6cm,keepaspectratio]{figs/adc_alias.png}
+\caption{PWM de \SI{1003}{Hz}: aparece una onda de \SI{3}{Hz}.}
+\end{subfigure}
+\caption{Modo stream de los tres canales.}
+\label{fig:adc}
+\end{figure}
+
+\begin{figure}[!htb]
+\centering
+\begin{subfigure}[t]{0.49\linewidth}\centering
+\includegraphics[width=\linewidth]{figs/diag.png}
+\caption{Diagnóstico: comandos, errores y respuestas tardías.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.49\linewidth}\centering
+\figuraOpcional{figs/foto_montaje.jpg}{\linewidth}{4.2cm}
+\caption{Montaje en la protoboard.}
+\end{subfigure}
+\caption{Diagnóstico de la comunicación y montaje físico.}
+\label{fig:diag}
+\end{figure}
+
+Hubo tres problemas que vale la pena contar. El primero fue el escaneo del bus I2C2, que sin pull-ups tardaba unos \SI{3}{s} y desordenaba la cola de respuestas de la GUI; ahora el escaneo se corta si el bus está ocupado o da timeout, y la GUI descarta lo que no tenga la forma esperada. El segundo fue \texttt{ADC BLOCK}, que ya expliqué en la sección del protocolo. El tercero fue el servo, que con la alimentación del USB no se movía y solo vibraba. Con el 7805 funcionó y lo calibré entre 600 y \SI{2500}{\micro s}, porque los topes mecánicos medidos estaban en 500 y \SI{2620}{\micro s}.
+
+\FloatBarrier
+\section{Conclusiones}
+
+Separar respuestas y mensajes asíncronos desde el diseño del protocolo habría ahorrado el error de \texttt{ADC BLOCK}. Cuando la placa contesta siempre una línea por comando y en orden, la GUI puede emparejar cada respuesta con su comando usando una simple cola, y cualquier desorden se detecta en vez de producir valores equivocados.
+
+El TIM1 en modo captura resultó útil como instrumento de medida. Sin osciloscopio, fue la única forma de comprobar que el PWM salía con la frecuencia y el ciclo útil pedidos, y gracias a él encontré que faltaba el $+1$ en las capturas.
+
+Lo que más se aprende con la FFT es a desconfiar de lo que se ve. Un pico en \SI{500}{Hz} puede ser una señal de \SI{1500}{Hz} mal muestreada, y una señal que parece constante puede estar oscilando a \SI{1}{kHz}. Elegir $f_s$ y la ventana no es un detalle, y la fs real medida con el DWT es la que hay que usar para que el eje de frecuencias sea correcto.
+
+Queda pendiente montar el segundo PCF8574 en la dirección 0x21 y comparar las lecturas del ADC con un multímetro, con un error aceptado de hasta 5\,\%.
+
+\section*{Referencias}
+\small
+\begin{enumerate}[label={[\arabic*]}, leftmargin=2em]
+\item STMicroelectronics, \emph{STM32F411xC/xE datasheet}, DS10314.
+\item STMicroelectronics, \emph{RM0383 Reference manual: STM32F411xC/E}.
+\item STMicroelectronics, \emph{UM1725 Description of STM32F4 HAL and low-layer drivers}.
+\item STMicroelectronics, \emph{UM1734 STM32Cube USB device library}.
+\item Texas Instruments, \emph{PCF8574 Remote 8-Bit I/O Expander for I2C Bus}, SCPS068.
+\item pySerial, documentación, \url{https://pyserial.readthedocs.io}.
+\item C. R. Harris \emph{et al.}, ``Array programming with NumPy'', \emph{Nature}, 585, 2020.
+\item J. D. Hunter, ``Matplotlib: A 2D graphics environment'', \emph{Computing in Science \& Engineering}, 9(3), 2007.
+\end{enumerate}
+El código del firmware, la GUI, los scripts de prueba y la documentación están en el repositorio del proyecto. Para redactar parte del código y revisar el texto usé un asistente de IA (Claude); las pruebas, las mediciones y las capturas son del montaje propio.
+
+\end{document}

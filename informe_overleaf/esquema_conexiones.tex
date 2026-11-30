@@ -1,0 +1,78 @@
+% Esquema de conexiones: pines usados, pull-ups del I2C y niveles lógicos
+\begin{circuitikz}[european, font=\scriptsize,
+  pin/.style={font=\scriptsize\ttfamily},
+  bloque/.style={draw, thick, rounded corners=2pt, fill=gray!6, align=center},
+  nota/.style={font=\scriptsize, text=gray!35!black, align=left}]
+
+% ---------------- STM32 ----------------
+\node[bloque, minimum width=3.2cm, minimum height=12cm] (mcu) at (0,-0.3) {};
+\node[font=\small\bfseries, align=center] at (0,5.1) {STM32F411\\Black Pill};
+\node[nota, align=center] at (0,-5.7) {lógica a 3,3 V\\USB-C al PC};
+\foreach \y/\p in {4/PA1, 2.2/PA4, 0.4/PA5, -1.4/PA6, -3/PA8, -4.8/PB8}{
+  \node[pin, anchor=west] at (-1.55,\y) {\p};
+  \coordinate (L\p) at (-1.6,\y);
+}
+\foreach \y/\p in {4/PB7, 3/PB6, 1.2/PB1, -1/PB12, -3/PA0, -4.2/PC13}{
+  \node[pin, anchor=east] at (1.55,\y) {\p};
+  \coordinate (R\p) at (1.6,\y);
+}
+\node[nota, anchor=west] at (1.75,-3) {botón KEY de la placa (EXTI0)};
+\node[nota, anchor=west] at (1.75,-4.2) {LED de la placa = OUT1 (activo en 0)};
+
+% ---------------- Potenciómetro: CH0 ----------------
+\draw (-5.6,5.3) node[above]{3V3} to[pR, n=pot, mirror, l_={10\,k$\Omega$}] (-5.6,2.7) node[ground]{};
+\draw (pot.wiper) -| (-5.0,4) -- (LPA1);
+\node[anchor=south] at (-2.2,4) {CH0};
+
+% ---------------- LDR en divisor: CH1 ----------------
+\draw (-3.6,3.4) node[above]{3V3} to[phR, l_=LDR] (-3.6,2.2) node[circ]{};
+\draw (-3.6,2.2) to[R, l_={10\,k$\Omega$}] (-3.6,0.9) node[ground]{};
+\draw (-3.6,2.2) -- (LPA4);
+\node[anchor=south] at (-2.2,2.2) {CH1};
+
+% ---------------- PWM 1 (PA6), señal de prueba y medición ----------------
+\draw (LPA6) -- (-2.6,-1.4) node[circ](n6){};
+\draw (LPA5) -- (-2.6,0.4) to[R, l_={1\,k$\Omega$}] (n6);
+\node[anchor=south] at (-2.0,0.4) {CH2};
+\draw (n6) -- (-3.4,-1.4) to[R, l_={330\,$\Omega$}] (-5.0,-1.4) to[leDo, l_=PWM 1] (-5.0,-2.9) node[ground]{};
+\draw[dashed, thick] (n6) -- (-2.6,-3) -- (LPA8);
+\node[nota, anchor=north east] at (-1.7,-3.4) {puente PA6 a PA8 (TIM1)};
+
+% ---------------- Servo ----------------
+\node[bloque, minimum width=2cm, minimum height=1cm] (servo) at (-4.6,-4.8) {Servo SG90};
+\draw (servo.east) -- node[above]{señal} (LPB8);
+\node[nota, anchor=north, align=center] at (-4.6,-5.4) {5 V aparte (7805) o pin 5V\\GND común con la placa};
+
+% ---------------- Bus I2C1 ----------------
+\draw[thick] (RPB7) -- (11,4) node[right]{SDA};
+\draw[thick] (RPB6) -- (11,3) node[right]{SCL};
+\draw (2.6,4) node[circ]{} to[R] (2.6,5.6) node[above]{3V3};
+\node[anchor=east] at (2.35,4.8) {4,7\,k$\Omega$};
+\draw (3.6,3) node[circ]{} -- (3.6,3.85) (3.6,4.15) to[R] (3.6,5.6) node[above]{3V3};
+\node[anchor=west] at (3.85,4.8) {4,7\,k$\Omega$};
+\draw (3.45,4.0) arc (180:0:0.15);
+\node[nota, anchor=west] at (5.2,5.3) {pull-ups del bus\\(los módulos suelen traerlas)};
+
+% PCF8574 0x21: pulsadores
+\node[bloque, minimum width=2.2cm, minimum height=1.6cm] (pb) at (5.4,1.6) {PCF8574\\\textbf{0x21}\\{\tiny A2A1A0 = 001}};
+\draw (5.0,2.4) -- (5.0,3) node[circ]{};
+\draw (5.8,2.4) -- (5.8,4) node[circ]{};
+\draw (pb.west |- RPB1) -- node[above, pos=0.45]{INT (activo en 0)} (RPB1);
+\draw (5.4,0.8) -- (5.4,0.4) to[push button, l_={P0..P3}] (5.4,-0.8) node[ground]{};
+\node[nota, anchor=west] at (5.7,-0.25) {sin resistencia:\\pull-up interna débil};
+
+% PCF8574 0x20: LEDs
+\node[bloque, minimum width=2.2cm, minimum height=1.6cm] (pa) at (9.2,1.6) {PCF8574\\\textbf{0x20}\\{\tiny A2A1A0 = 000}};
+\draw (8.8,2.4) -- (8.8,3) node[circ]{};
+\draw (9.6,2.4) -- (9.6,4) node[circ]{};
+\draw (9.2,-3.4) node[below]{3V3} to[R] (9.2,-1.7) to[leDo] (9.2,0.1) -- (9.2,0.8);
+\node[anchor=west] at (9.55,-0.8) {P0..P7};
+\node[anchor=west] at (9.55,-2.55) {330\,$\Omega$};
+\node[nota, anchor=north] at (9.2,-4.0) {8 LEDs, cada uno\\enciende con Pn = 0};
+
+% OUT2 en PB12
+\draw (RPB12) -- (2.2,-1) to[R, l={330\,$\Omega$}] (3.8,-1) to[leDo] (3.8,-2.2) node[ground]{};
+\node[anchor=west] at (4.35,-1.75) {OUT2};
+
+\node[nota, anchor=north west] at (1.75,-5.0) {VCC de los dos PCF8574 a 3V3 y GND común.\\Todo a 3,3 V: ninguna pull-up lleva un\\pin del STM32 a 5 V.};
+\end{circuitikz}

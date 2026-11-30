@@ -1,0 +1,51 @@
+% Diagrama de bloques del sistema
+\begin{tikzpicture}[
+  font=\small,
+  caja/.style={draw, rounded corners=3pt, minimum height=8mm, align=center, fill=white},
+  cont/.style={draw, rounded corners=5pt, fill=gray!8},
+  flecha/.style={-{Stealth[length=2mm]}, thick, gray!70!black},
+  doble/.style={{Stealth[length=2mm]}-{Stealth[length=2mm]}, thick, gray!70!black},
+  usb/.style={{Stealth[length=2.4mm]}-{Stealth[length=2.4mm]}, very thick, blue!70!black}
+]
+% Contenedores
+\node[cont, minimum width=3.9cm, minimum height=9.2cm, anchor=north west] (pc) at (0,0) {};
+\node[font=\small\bfseries, anchor=north] at (pc.north) [yshift=-1mm] {Computador (Python)};
+\node[cont, minimum width=6.1cm, minimum height=9.2cm, anchor=north west] (mcu) at (5.0,0) {};
+\node[font=\small\bfseries, anchor=north] at (mcu.north) [yshift=-1mm] {STM32F411 Black Pill};
+\node[cont, minimum width=4.4cm, minimum height=9.2cm, anchor=north west] (hw) at (12.2,0) {};
+\node[font=\small\bfseries, anchor=north] at (hw.north) [yshift=-1mm] {Pines y periféricos};
+
+% PC
+\node[caja, minimum width=3.3cm] (ser) at (1.95,-1.4) {\texttt{serial\_manager.py}\\[-1pt]{\scriptsize hilo lector + cola}};
+\node[caja, minimum width=3.3cm] (pro) at (1.95,-3.0) {\texttt{protocol.py}};
+\node[caja, minimum width=3.3cm] (gui) at (1.95,-4.6) {GUI Tkinter\\[-1pt]{\scriptsize 6 pestañas}};
+\node[caja, minimum width=3.3cm] (fft) at (1.95,-6.2) {\texttt{fft\_processor.py}\\[-1pt]{\scriptsize NumPy}};
+\draw[doble] (ser) -- (pro);
+\draw[doble] (pro) -- (gui);
+\draw[flecha] (fft) -- (gui);
+
+% STM32
+\node[caja, minimum width=5.5cm, draw=blue!70!black, fill=blue!8, very thick] (lnk) at (8.05,-1.4) {\texttt{usb\_link}: buffers circulares, DTR};
+\node[caja, minimum width=1.5cm, minimum height=6.6cm] (cmd) at (5.95,-5.45) {\texttt{usb\_cmd}\\[-1pt]{\scriptsize intérprete}};
+\draw[doble] (lnk.south -| cmd.north) -- (cmd.north);
+
+\def\filas{{-2.6,-3.55,-4.5,-5.45,-6.4,-7.35}}
+\foreach \y/\m/\h/\dir in {
+  -2.6/{\texttt{gpio\_out}}/{PC13, PB12}/out,
+  -3.55/{\texttt{pwm}, \texttt{servo}}/{PA6 LED, PB8 servo}/out,
+  -4.5/{\texttt{pwm\_meas} (TIM1)}/{PA8 (puente PA6)}/in,
+  -5.45/{\texttt{pcf8574}, \texttt{led\_seq}}/{PCF8574 0x20 y 0x21}/both,
+  -6.4/{\texttt{buttons} (EXTI)}/{INT PB1, KEY PA0}/in,
+  -7.35/{\texttt{adc\_acq} (DMA)}/{PA1, PA4, PA5}/in} {
+  \node[caja, minimum width=3.4cm] (m) at (9.1,\y) {\m};
+  \node[caja, minimum width=3.8cm] (h) at (14.4,\y) {\h};
+  \draw[flecha] (cmd.east |- m.west) -- (m.west);
+  \ifthenelse{\equal{\dir}{out}}{\draw[flecha] (m.east) -- (h.west);}{}
+  \ifthenelse{\equal{\dir}{in}}{\draw[flecha] (h.west) -- (m.east);}{}
+  \ifthenelse{\equal{\dir}{both}}{\draw[doble] (m.east) -- (h.west);}{}
+}
+\node[font=\scriptsize, text=gray!40!black, anchor=west] at (5.2,-8.65) {TIM2 dispara el ADC; DMA2 guarda las muestras sin usar la CPU};
+
+% Enlace USB
+\draw[usb] (ser.east) -- node[above, font=\scriptsize\bfseries, text=black]{USB CDC} node[below, font=\scriptsize, text=gray!40!black]{ASCII} (lnk.west);
+\end{tikzpicture}
