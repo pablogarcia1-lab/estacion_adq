@@ -180,8 +180,8 @@ Prueba & Cómo se hizo & Resultado\\
 Enlace USB & 277 comandos seguidos con la FFT repitiendo & 277/277 OK\\
 PWM & 27 combinaciones de frecuencia y ciclo útil, medidas con TIM1 & error 0,00\,\%\\
 Servo & 0 a 180 grados, pulso de 600 a \SI{2500}{\micro s} & recorrido completo\\
-I2C & escaneo y escritura del PCF en 0x20 & encontrado, LEDs correctos\\
-Pulsador en el PCF & botón en P4 de 0x20, lectura con \texttt{PCF RD} & 0xFF suelto, 0xEF presionado\\
+I2C & escaneo del bus 1 y escritura en 0x20 & OK 0x20 0x21, LEDs correctos\\
+Pulsadores del 0x21 & P0 a P3 a GND, aviso por INT en PB1 (EXTI1) & 0xFE a 0xF7, la secuencia responde\\
 Botón KEY & interrupción EXTI0 arranca y para la secuencia & correcto\\
 Secuencias & las siete secuencias más el apagado & correctas\\
 ADC & potenciómetro, LDR y PWM filtrado en modo stream & ver Fig.~\ref{fig:adc}\\
@@ -255,7 +255,7 @@ El aliasing también se notó en el modo stream. Con lecturas cada 50 u \SI{80}{
 \caption{Diagnóstico: comandos, errores y respuestas tardías.}
 \end{subfigure}\hfill
 \begin{subfigure}[t]{0.49\linewidth}\centering
-\figuraOpcional{figs/foto_montaje.jpg}{\linewidth}{4.2cm}
+\figuraOpcional{figs/foto_montaje.jpeg}{\linewidth}{4.2cm}
 \caption{Montaje en la protoboard.}
 \end{subfigure}
 \caption{Diagnóstico de la comunicación y montaje físico.}
@@ -273,7 +273,6 @@ El TIM1 en modo captura resultó útil como instrumento de medida. Sin oscilosco
 
 Lo que más se aprende con la FFT es a desconfiar de lo que se ve. Un pico en \SI{500}{Hz} puede ser una señal de \SI{1500}{Hz} mal muestreada, y una señal que parece constante puede estar oscilando a \SI{1}{kHz}. Elegir $f_s$ y la ventana no es un detalle, y la fs real medida con el DWT es la que hay que usar para que el eje de frecuencias sea correcto.
 
-Queda pendiente montar el segundo PCF8574 en la dirección 0x21 y comparar las lecturas del ADC con un multímetro, con un error aceptado de hasta 5\,\%.
 
 \section*{Referencias}
 \small

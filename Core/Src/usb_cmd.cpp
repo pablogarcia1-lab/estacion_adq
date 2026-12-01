@@ -22,6 +22,7 @@
 #include "pcf8574.h"
 #include "led_seq.h"
 #include "adc_acq.h"
+#include "ssd1306.h"
 
 #include <cctype>
 #include <cstdlib>
@@ -105,7 +106,7 @@ void cmdPing(int argc, char **)
 void cmdVer(int argc, char **)
 {
     if (argc != 1) { usb.write("ERR ARGS\n"); return; }
-    usb.write("OK ESTACION_ADQ 0.6\n");
+    usb.write("OK ESTACION_ADQ 0.7\n");
 }
 
 /* ---------- OUT ----------
@@ -255,6 +256,15 @@ void cmdI2c(int argc, char **argv)
     if (argc == 3 && !parseU32(argv[2], bus)) { usb.write("ERR VALUE\n"); return; }
     I2C_HandleTypeDef *h = (bus == 1U) ? &hi2c1 : (bus == 2U) ? &hi2c2 : nullptr;
     if (h == nullptr) { usb.write("ERR CHANNEL\n"); return; }
+
+    // El bus 2 es el de la OLED: si está mandando la imagen por DMA, se espera
+    // a que termine (unos 25 ms como máximo) para no cortar la transferencia.
+    if (h == &hi2c2) {
+        const uint32_t t0 = HAL_GetTick();
+        while (oled.busy() && (HAL_GetTick() - t0) < 50U) {
+            oled.poll();
+        }
+    }
 
     uint8_t found[16];
     const int n = i2c_scan(h, found, sizeof(found));
@@ -446,6 +456,20 @@ void cmdAdc(int argc, char **argv)
     usb.write("ERR ARGS\n");
 }
 
+/* ---------- OLED (ampliación) ----------
+ * OLED  -> OK OLED ON <dir> <errores>  u  OK OLED OFF <errores>
+ * Solo informa el estado: la pantalla se actualiza sola cada 250 ms.
+ */
+void cmdOled(int argc, char **)
+{
+    if (argc != 1) { usb.write("ERR ARGS\n"); return; }
+    if (oled.ready() || oled.busy()) {
+        usb.printf("OK OLED ON 0x%02X %lu\n", oled.address(), static_cast<unsigned long>(oled.errorCount()));
+    } else {
+        usb.printf("OK OLED OFF %lu\n", static_cast<unsigned long>(oled.errorCount()));
+    }
+}
+
 const Command table[] = {
     {"PING",  cmdPing},
     {"VER",   cmdVer},
@@ -456,6 +480,7 @@ const Command table[] = {
     {"PCF",   cmdPcf},
     {"SEQ",   cmdSeq},
     {"ADC",   cmdAdc},
+    {"OLED",  cmdOled},
 };
 
 /*

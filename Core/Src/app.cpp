@@ -14,6 +14,8 @@
 #include "led_seq.h"
 #include "buttons.h"
 #include "adc_acq.h"
+#include "ssd1306.h"
+#include "oled_view.h"
 
 void app_init(void)
 {
@@ -41,10 +43,10 @@ void app_loop(void)
     ledSeq.poll();
     buttons_poll();
     adc.poll();
+    oled.poll();          // enciende la pantalla y vigila el DMA del I2C2
+    oled_view_poll();     // redibuja el estado cada 250 ms
 
-    if (usb.connectionOpened()) {
-        // Etapas siguientes: avisar a la OLED que hay un PC conectado.
-    }
+    (void)usb.connectionOpened();   // la OLED muestra PC:SI/NO consultando isConnected()
     if (usb.connectionClosed()) {
         // Nadie escucha: se detiene el envío continuo para no llenar la cola
         adc.stopStream();

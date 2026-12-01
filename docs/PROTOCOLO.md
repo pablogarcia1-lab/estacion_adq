@@ -43,7 +43,7 @@ En todos los casos el firmware sigue funcionando y atiende el siguiente comando.
 | Comando | Respuesta | Ejemplo |
 |---|---|---|
 | `PING` | `OK PONG` | `PING` → `OK PONG` |
-| `VER` | `OK ESTACION_ADQ <versión>` | `VER` → `OK ESTACION_ADQ 0.6` |
+| `VER` | `OK ESTACION_ADQ <versión>` | `VER` → `OK ESTACION_ADQ 0.7` |
 
 ### Salidas digitales
 
@@ -116,3 +116,13 @@ Ejemplo: `ADC BLOCK 2 1024 10000` → `OK BLOCK 1024 10000` y después `DATA 102
 Mientras se envía una línea `DATA`, el firmware no procesa comandos nuevos, para que ninguna respuesta quede en medio de los datos. Los comandos que llegan esperan en el buffer de recepción y se atienden al terminar.
 
 Si el PC cierra el puerto (señal DTR en 0), el firmware detiene el stream y cancela el bloque.
+
+## Pantalla OLED (ampliación)
+
+La OLED SSD1306 de 128x64 va en el bus 2 (I2C2: PB10 = SCL, PB3 = SDA, dirección 0x3C). El firmware la enciende solo al arrancar y la redibuja cada 250 ms con el estado del equipo: PWM 1, medición del TIM1, servo o PWM 2, los tres canales del ADC con barras, salidas y secuencia. La imagen se manda por DMA, así que no frena el bucle principal. Si la pantalla no está conectada, el resto del firmware funciona igual y se reintenta cada 2 s.
+
+| Comando | Respuesta | Notas |
+|---|---|---|
+| `OLED` | `OK OLED ON 0x3C <errores>` u `OK OLED OFF <errores>` | Solo informa el estado y cuántas veces hubo que reiniciar el bus |
+
+`I2C SCAN 2` espera a que termine el envío de la imagen antes de escanear, para no cortar la transferencia.
