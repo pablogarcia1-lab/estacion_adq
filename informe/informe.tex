@@ -59,7 +59,7 @@
 
 La estación es una placa Black Pill con el STM32F411CEU6 que se conecta al computador por USB como un puerto serie virtual (clase CDC). Desde una interfaz gráfica escrita en Python se pueden manejar dos salidas digitales, dos canales de PWM y un servomotor, escribir y leer dos expansores PCF8574 por I2C, leer tres canales analógicos en tiempo real y pedir bloques de muestras para ver su espectro con la FFT. El firmware no decide nada por su cuenta: responde a comandos de texto, y la lógica de presentación queda en el PC.
 
-Lo obligatorio de la guía está cubierto por el enlace USB, el protocolo de comandos, las salidas GPIO, el PWM, el bus I2C con los PCF8574, el ADC y la FFT. Encima de eso agregué varias ampliaciones: la medición del PWM con el TIM1 en modo captura, el servo con rampa, el ADC de tres canales con DMA disparado por timer, el botón y el pin INT del PCF atendidos por interrupción, siete secuencias de LEDs, la exportación a CSV y el guardado de la configuración de la interfaz. La pantalla OLED quedó solo como reserva (el bus I2C2 está configurado, pero no se usa).
+Lo obligatorio de la guía está cubierto por el enlace USB, el protocolo de comandos, las salidas GPIO, el PWM, el bus I2C con los PCF8574, el ADC y la FFT. Encima de eso agregué varias ampliaciones: la medición del PWM con el TIM1 en modo captura, el servo con rampa, el ADC de tres canales con DMA disparado por timer, el botón y el pin INT del PCF atendidos por interrupción, siete secuencias de LEDs, la exportación a CSV y el guardado de la configuración de la interfaz. Por último agregué una pantalla OLED SSD1306 en un segundo bus I2C, que muestra el estado del equipo aunque no haya un PC conectado.
 
 \begin{figure}[!htb]
 \centering
@@ -86,7 +86,7 @@ PA8 & medición de PWM & TIM1 CH1 & PB12 & OUT2 & GPIO\\
 PB8 & servo (PWM 2) & TIM4 CH3 & PA11/PA12 & USB D$-$/D$+$ & OTG FS\\
 \bottomrule
 \end{tabular}
-\caption{Asignación de pines. PB10/PB3 (I2C2) quedan reservados para la OLED.}
+\caption{Asignación de pines. La OLED va en el I2C2: PB10 (SCL) y PB3 (SDA).}
 \label{tab:pines}
 \end{table}
 
@@ -109,6 +109,8 @@ El proyecto se generó con STM32CubeMX y se programó en STM32CubeIDE usando HAL
 
 \paragraph{ADC con DMA.} El ADC1 convierte en modo scan los tres canales cada vez que el TIM2 da un disparo (TRGO), y el DMA2 deja los resultados en un buffer circular. Las interrupciones de mitad y de fin del DMA copian la mitad que ya está quieta, mientras el DMA sigue llenando la otra. La frecuencia de muestreo va de \SI{100}{Hz} a \SI{20}{kHz}; la real se mide con el contador de ciclos DWT para que la FFT use la fs verdadera y no la nominal.
 
+\paragraph{OLED.} La pantalla SSD1306 de 128x64 va sola en el I2C2 a \SI{400}{kHz}. El firmware dibuja en un buffer de 1024 bytes en la RAM (8 páginas de 128 columnas, un bit por píxel) y lo manda completo por DMA cada \SI{250}{ms}; la transferencia dura unos \SI{25}{ms} y el bucle principal sigue trabajando mientras tanto. Muestra el PWM 1, lo que mide el TIM1, el servo, los tres canales del ADC con barras y el estado de las salidas. Si la pantalla se desconecta, el resto del sistema sigue igual y se reintenta cada \SI{2}{s}.
+
 \paragraph{Interrupciones.} La Tabla~\ref{tab:nvic} resume las prioridades. El DMA del ADC va por encima del USB porque si se atrasa se pierden muestras; el USB, en cambio, puede esperar unos microsegundos. Los pulsadores van al final: el antirrebote es de \SI{150}{ms} y no necesitan más. En sus interrupciones solo se levanta una bandera, porque leer el PCF8574 por I2C dentro de una ISR la alargaría demasiado; la lectura se hace después en el bucle. Los cuatro botones del expansor 0x21 arrancan o paran la secuencia de LEDs, pasan a la siguiente y la aceleran o la frenan, y el botón KEY de la placa la arranca o la para. Si el pin INT no llegara a dispararse, el bucle igual lee el expansor cada \SI{100}{ms}.
 
 \begin{table}[!htb]
@@ -121,7 +123,7 @@ Prioridad & Fuente & Para qué\\
 1 & DMA2 Stream 0 & medio bloque del ADC listo\\
 2 & USB OTG FS & recepción y fin de transmisión\\
 3 & TIM1 & captura de período y ancho del PWM\\
-4 & I2C2 / DMA1 Stream 7 & reservado para la OLED\\
+4 & I2C2 / DMA1 Stream 7 & envío de la imagen a la OLED\\
 5 & EXTI0, EXTI1 & botón KEY e INT de los PCF8574\\
 \bottomrule
 \end{tabular}
@@ -140,7 +142,8 @@ Los comandos son líneas de texto ASCII que terminan en \verb|\n| (también acep
 \normalfont Comando & Qué hace & \normalfont Respuesta\\
 \midrule
 PING & prueba de enlace & OK PONG\\
-VER & versión del firmware & OK ESTACION\_ADQ 0.6\\
+VER & versión del firmware & OK ESTACION\_ADQ 0.7\\
+OLED & estado de la pantalla & OK OLED ON 0x3C 0\\
 OUT 1 ON|OFF|TOGGLE|BLINK & salidas OUT1 y OUT2 & OK 1 ON\\
 PWM 1 FREQ 1000 DUTY 25 & frecuencia y ciclo útil (canal 1 o 2) & OK 1 FREQ 1000.0 DUTY 25.0\\
 PWM MEAS & lo que mide el TIM1 en PA8 & OK MEAS FREQ 1000.0 DUTY 25.0\\

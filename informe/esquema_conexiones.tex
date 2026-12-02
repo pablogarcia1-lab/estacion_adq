@@ -5,14 +5,14 @@
   nota/.style={font=\scriptsize, text=gray!35!black, align=left}]
 
 % ---------------- STM32 ----------------
-\node[bloque, minimum width=3.2cm, minimum height=12cm] (mcu) at (0,-0.3) {};
+\node[bloque, minimum width=3.2cm, minimum height=13.4cm] (mcu) at (0,-1.0) {};
 \node[font=\small\bfseries, align=center] at (0,5.1) {STM32F411\\Black Pill};
-\node[nota, align=center] at (0,-5.7) {lógica a 3,3 V\\USB-C al PC};
+\node[nota, align=center] at (0,-7.1) {lógica a 3,3 V\\USB-C al PC};
 \foreach \y/\p in {4/PA1, 2.2/PA4, 0.4/PA5, -1.4/PA6, -3/PA8, -4.8/PB8}{
   \node[pin, anchor=west] at (-1.55,\y) {\p};
   \coordinate (L\p) at (-1.6,\y);
 }
-\foreach \y/\p in {4/PB7, 3/PB6, 1.2/PB1, -1/PB12, -3/PA0, -4.2/PC13}{
+\foreach \y/\p in {4/PB7, 3/PB6, 1.2/PB1, -1/PB12, -3/PA0, -4.2/PC13, -5.6/PB10, -6.4/PB3}{
   \node[pin, anchor=east] at (1.55,\y) {\p};
   \coordinate (R\p) at (1.6,\y);
 }
@@ -74,5 +74,10 @@
 \draw (RPB12) -- (2.2,-1) to[R, l={330\,$\Omega$}] (3.8,-1) to[leDo] (3.8,-2.2) node[ground]{};
 \node[anchor=west] at (4.35,-1.75) {OUT2};
 
-\node[nota, anchor=north west] at (1.75,-5.0) {VCC de los dos PCF8574 a 3V3 y GND común.\\Todo a 3,3 V: ninguna pull-up lleva un\\pin del STM32 a 5 V.};
+\node[nota, anchor=north west] at (7.6,-5.1) {VCC de los PCF8574 y de la OLED\\a 3V3, con GND común. Ninguna\\pull-up lleva un pin del STM32 a 5 V.};
+
+% OLED en I2C2
+\node[bloque, minimum width=2.6cm, minimum height=1.6cm] (oled) at (5.4,-6.0) {OLED SSD1306\\\textbf{0x3C}\\{\tiny 128x64, I2C2 a 400 kHz}};
+\draw (RPB10) -- node[above, pos=0.4]{SCL} (oled.west |- RPB10);
+\draw (RPB3) -- node[above, pos=0.4]{SDA} (oled.west |- RPB3);
 \end{circuitikz}
